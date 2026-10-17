@@ -1,0 +1,55 @@
+# lefthook.yml — Commit quality gates for gumctl
+# Managed via Mise (lefthook, shellcheck, shfmt, scc, typos, gitleaks, bash, fish)
+
+pre-commit:
+  parallel: true
+  commands:
+    bash-syntax:
+      glob: "{bin/*,*.sh,lib/*.sh,modules/*.sh}"
+      run: bash -n {staged_files}
+
+    shellcheck:
+      glob: "{bin/*,*.sh,lib/*.sh,modules/*.sh}"
+      run: mise exec -- shellcheck -x {staged_files}
+
+    shfmt:
+      glob: "{bin/*,*.sh,lib/*.sh,modules/*.sh}"
+      run: mise exec -- shfmt -i 4 -ci -d {staged_files}
+
+    fish-syntax:
+      glob: "*.fish"
+      run: fish --no-execute {staged_files}
+
+    scc-metrics:
+      glob: "{bin/*,*.sh,lib/*.sh,modules/*.sh,*.fish}"
+      run: |
+        mise exec -- scc --by-file --format csv {staged_files} | awk -F',' '
+          NR > 1 {
+            file = $2; lines = $4 + 0; ccn = $8 + 0;
+            if (lines > 200) {
+              printf "[FAIL] %s: %d lines exceeds max file length (200)\n", file, lines > "/dev/stderr";
+              err = 1;
+            }
+            if (ccn > 40) {
+              printf "[FAIL] %s: cyclomatic complexity %d exceeds max (40)\n", file, ccn > "/dev/stderr";
+              err = 1;
+            }
+          }
+          END { exit err }
+        '
+
+    typos:
+      run: mise exec -- typos {staged_files}
+
+    gitleaks:
+      run: mise exec -- gitleaks protect --staged --no-banner --redact
+
+commit-msg:
+  commands:
+    conventional-commit:
+      run: |
+        head_line="$(head -n1 {1})"
+        if ! printf '%s\n' "$head_line" | grep -Eq '^(feat|fix|chore|refactor|docs|style|test|perf|ci|build|revert)(\([a-z0-9_.-]+\))?!?: .+'; then
+          echo "[FAIL] Commit message must follow Conventional Commits: <type>(<scope>): <subject>" >&2
+          exit 1
+        fi

@@ -1,0 +1,16 @@
+# mise.toml — Declarative quality-gate tooling for gumctl
+[tools]
+lefthook = "latest"
+shellcheck = "latest"
+shfmt = "latest"
+"aqua:boyter/scc" = "latest"
+gitleaks = "latest"
+typos = "latest"
+
+[tasks.lint]
+description = "Run all pre-commit quality gates via lefthook"
+run = "lefthook run pre-commit --all-files"
+
+[tasks.hooks]
+description = "Install git hooks via lefthook"
+run = "lefthook install"
