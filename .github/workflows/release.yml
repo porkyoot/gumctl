@@ -1,6 +1,7 @@
+---
 name: Release
 
-on:
+"on":
   push:
     tags:
       - "v*"
@@ -13,18 +14,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Build mise-compatible release archives
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          mkdir -p dist/gumctl/bin dist/gumctl/lib dist/gumctl/modules dist/gumctl/etc dist/gumctl/completions
-          install -m 0755 bin/gumctl dist/gumctl/bin/gumctl
-          install -m 0644 lib/*.sh dist/gumctl/lib/
-          install -m 0644 modules/*.sh dist/gumctl/modules/
-          install -m 0644 etc/gumctl.conf dist/gumctl/etc/gumctl.conf
-          install -m 0644 completions/gumctl.fish dist/gumctl/completions/gumctl.fish
+          OUT="dist/gumctl"
+          mkdir -p "$OUT/bin" "$OUT/lib" "$OUT/modules" \
+            "$OUT/etc" "$OUT/completions"
+          install -m 0755 bin/gumctl "$OUT/bin/gumctl"
+          install -m 0644 lib/*.sh "$OUT/lib/"
+          install -m 0644 modules/*.sh "$OUT/modules/"
+          install -m 0644 etc/gumctl.conf "$OUT/etc/gumctl.conf"
+          install -m 0644 completions/gumctl.fish \
+            "$OUT/completions/gumctl.fish"
           for arch in x86_64 arm64; do
             tar -C dist -czf "dist/gumctl-${TAG}-linux-${arch}.tar.gz" gumctl
           done
@@ -36,7 +40,8 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" dist/gumctl-*.tar.gz dist/SHA256SUMS.txt --clobber
+            gh release upload "${GITHUB_REF_NAME}" \
+              dist/gumctl-*.tar.gz dist/SHA256SUMS.txt --clobber
           else
             gh release create "${GITHUB_REF_NAME}" \
               dist/gumctl-*.tar.gz dist/SHA256SUMS.txt \
