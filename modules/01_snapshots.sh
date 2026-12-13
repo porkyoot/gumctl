@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# modules/01_snapshots.sh — Snapper CLI, lazy-snapper TUI, and Btrfs diff orchestration
+# modules/01_snapshots.sh — Snapper CLI, lazy-snapper TUI, and Btrfs diff/restore orchestration
+set -euo pipefail
 
-# Reusable helper called by 01_snapshots and 02_upgrade
 create_snapper_snapshot() {
     local description="$1"
     local snap_type="${2:-single}"
@@ -23,9 +23,7 @@ create_snapper_snapshot() {
 
 select_snapper_config() {
     local configs=("$GUMCTL_SNAPPER_CONFIG")
-    if [[ -n "${GUMCTL_SNAPPER_HOME_CONFIG:-}" ]]; then
-        configs+=("$GUMCTL_SNAPPER_HOME_CONFIG")
-    fi
+    [[ -n "${GUMCTL_SNAPPER_HOME_CONFIG:-}" ]] && configs+=("$GUMCTL_SNAPPER_HOME_CONFIG")
     if [[ "${#configs[@]}" -eq 1 ]]; then
         printf '%s\n' "${configs[0]}"
     else
@@ -87,18 +85,55 @@ snapshots_btrfs_diff() {
     fi
 }
 
-snapshots_delete_interactive() {
-    require_cmd snapper snapper || return 0
-    local cfg
-    cfg="$(select_snapper_config)" || return 0
-    local snap_id
-    snap_id="$(pick_snapshot_id "$cfg" "Select snapshot to DELETE:")" || return 0
+_parse_snapper_paths() {
+    local line path
+    while IFS= read -r line; do
+        path="${line#* }"
+        path="${path#"${path%%[![:space:]]*}"}"
+        [[ -n "$path" ]] && printf '%s\n' "$path"
+    done
+}
 
+snapshots_undochange() {
+    require_cmd snapper snapper || return 0
+    local cfg snap_id status_lines selected
+    cfg="$(select_snapper_config)" || return 0
+    snap_id="$(pick_snapshot_id "$cfg" "Select snapshot to RESTORE files from:")" || return 0
     if [[ "$snap_id" == "0" ]]; then
-        ui_err "Cannot delete snapshot #0 (current system)."
+        ui_warn "Snapshot #0 is already the current live system."
         ui_pause
         return 0
     fi
+
+    status_lines="$(as_root snapper -c "$cfg" status "${snap_id}..0" 2>/dev/null || true)"
+    if [[ -z "$status_lines" ]]; then
+        ui_ok "No file differences found between snapshot #${snap_id} and live system."
+        ui_pause
+        return 0
+    fi
+
+    selected="$(printf '%s\n' "$status_lines" | gum choose --no-limit --header "Space to toggle files to restore from #${snap_id}, Enter to confirm:")" || return 0
+    local files=()
+    mapfile -t files < <(printf '%s\n' "$selected" | _parse_snapper_paths)
+
+    if [[ "${#files[@]}" -gt 0 ]] && ui_confirm "Restore ${#files[@]} file(s) from snapshot #${snap_id}?"; then
+        log_action "SNAPSHOT_UNDOCHANGE: config=$cfg range=${snap_id}..0 files=${files[*]}"
+        as_root snapper -c "$cfg" undochange "${snap_id}..0" "${files[@]}"
+        ui_ok "Restored ${#files[@]} file(s) from snapshot #${snap_id}."
+    fi
+    ui_pause
+}
+
+snapshots_delete_interactive() {
+    require_cmd snapper snapper || return 0
+    local cfg snap_id
+    cfg="$(select_snapper_config)" || return 0
+    snap_id="$(pick_snapshot_id "$cfg" "Select snapshot to DELETE:")" || return 0
+    [[ "$snap_id" == "0" ]] && {
+        ui_err "Cannot delete snapshot #0 (current system)."
+        ui_pause
+        return 0
+    }
 
     if ui_confirm "Permanently delete snapshot #${snap_id} from '${cfg}'?"; then
         as_root snapper -c "$cfg" delete "$snap_id"
@@ -111,13 +146,13 @@ snapshots_delete_interactive() {
 snapshots_lazy_snapper() {
     if has_cmd lazy-snapper; then
         log_action "LAUNCH: lazy-snapper"
-        as_root lazy-snapper
+        as_root -v
+        LAZY_SNAPPER_CONFIG="${GUMCTL_SNAPPER_CONFIG:-root}" lazy-snapper
     elif has_cmd btrfs-assistant; then
-        ui_warn "'lazy-snapper' not found; launching 'btrfs-assistant' instead."
+        ui_warn "'lazy-snapper' not found; launching 'btrfs-assistant' (or run 'gumctl install' to install lazy-snapper)."
         as_root btrfs-assistant
     else
-        ui_warn "'lazy-snapper' is not installed on this workstation."
-        ui_info "Install from AUR (e.g. paru -S lazy-snapper) or use the built-in Snapper CLI & Btrfs diff actions."
+        ui_warn "'lazy-snapper' is not installed (run: gumctl install)."
         ui_pause
     fi
 }
@@ -129,11 +164,9 @@ snapshots_btrfs_layout() {
     if check_fstab_has_mount "/.snapshots" && check_btrfs_subvol_mounted "/.snapshots" "@snapshots" &&
         check_fstab_has_mount "/var/lib/docker" && check_btrfs_subvol_mounted "/var/lib/docker" "@docker"; then
         ui_ok "Both /@snapshots (/.snapshots) and /@docker (/var/lib/docker) are properly configured and mounted."
-    else
-        if ui_confirm "Provision /@snapshots & /@docker subvolumes and update /etc/fstab now?"; then
-            provision_btrfs_subvolumes_and_fstab
-            ui_ok "Btrfs subvolumes and /etc/fstab updated."
-        fi
+    elif ui_confirm "Provision /@snapshots & /@docker subvolumes and update /etc/fstab now?"; then
+        provision_btrfs_subvolumes_and_fstab
+        ui_ok "Btrfs subvolumes and /etc/fstab updated."
     fi
     ui_pause
 }
@@ -143,11 +176,12 @@ module_01_snapshots() {
         clear
         ui_banner
         ui_section "01_snapshots · Btrfs & Snapper Resilience" \
-            "Create, inspect, diff, and manage reversible filesystem states"
+            "Create, inspect, diff, restore, and manage reversible filesystem states"
 
         local choice
         choice="$(ui_choose "Select a snapshot action:" \
             "• Snapper CLI: List snapshots" \
+            "• Snapper CLI: Restore / revert files from snapshot (undochange)" \
             "• Snapper CLI: Create manual snapshot" \
             "• Snapper CLI: Delete a snapshot" \
             "• Btrfs diff: Compare two snapshots (status & diff)" \
@@ -157,6 +191,7 @@ module_01_snapshots() {
 
         case "$choice" in
             "• Snapper CLI: List snapshots") snapshots_list ;;
+            "• Snapper CLI: Restore"*) snapshots_undochange ;;
             "• Snapper CLI: Create manual snapshot") snapshots_create_interactive ;;
             "• Snapper CLI: Delete a snapshot") snapshots_delete_interactive ;;
             "• Btrfs diff: Compare two snapshots"*) snapshots_btrfs_diff ;;

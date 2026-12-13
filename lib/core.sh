@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # lib/core.sh — Multi-user isolation, XDG state, config loading, and privilege helpers
+set -euo pipefail
 
 export GUMCTL_VERSION="1.0.0"
 
@@ -15,6 +16,21 @@ ensure_non_root() {
     fi
 }
 
+# Auto-detect an installed diff/merge program when DIFFPROG is not set
+detect_diffprog() {
+    if [[ -n "${DIFFPROG:-}" ]]; then
+        printf '%s\n' "$DIFFPROG"
+    elif command -v nvim >/dev/null 2>&1; then
+        printf 'nvim -d\n'
+    elif command -v vim >/dev/null 2>&1; then
+        printf 'vim -d\n'
+    elif command -v meld >/dev/null 2>&1; then
+        printf 'meld\n'
+    else
+        printf 'diff -u\n'
+    fi
+}
+
 # Initialize per-user XDG directories (mode 0700 for strict multi-user privacy)
 init_user_env() {
     export GUMCTL_USER_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/gumctl"
@@ -27,9 +43,12 @@ init_user_env() {
     # Defaults before sourcing configs
     export GUMCTL_SNAPPER_CONFIG="root"
     export GUMCTL_SNAPPER_HOME_CONFIG=""
-    export GUMCTL_DIFFPROG="${DIFFPROG:-nvim -d}"
+    export GUMCTL_DIFFPROG
+    GUMCTL_DIFFPROG="$(detect_diffprog)"
     export GUMCTL_MANIFEST_SUBDIR="manifests"
-    export GUMCTL_TOPGRADE_FLAGS=""
+    # Disable Topgrade's built-in config_update (pacdiff) step so gumctl can guard
+    # CachyOS mirrorlists, pacman.conf, and resolv.conf before running pacdiff.
+    export GUMCTL_TOPGRADE_FLAGS="--disable config_update"
 
     # 1. Load system-wide config if present (or local repo fallback)
     if [[ -f "/etc/gumctl/gumctl.conf" ]]; then
@@ -47,13 +66,19 @@ init_user_env() {
 # ~/.config/gumctl/gumctl.conf
 # Per-user overrides for gumctl (overrides /etc/gumctl/gumctl.conf)
 
-# GUMCTL_DIFFPROG="nvim -d"
+# GUMCTL_DIFFPROG="vim -d"
 # GUMCTL_MANIFEST_SUBDIR="manifests"
-# GUMCTL_TOPGRADE_FLAGS=""
+# GUMCTL_TOPGRADE_FLAGS="--disable config_update"
 EOF
     fi
     # shellcheck source=/dev/null
     source "$user_conf"
+
+    # Ensure GUMCTL_DIFFPROG falls back to an actually installed binary if set to a missing tool
+    local diff_bin="${GUMCTL_DIFFPROG%% *}"
+    if ! command -v "$diff_bin" >/dev/null 2>&1; then
+        GUMCTL_DIFFPROG="$(detect_diffprog)"
+    fi
 }
 
 log_action() {

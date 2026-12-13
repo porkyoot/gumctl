@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Build mise-compatible release archives
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p dist/gumctl/bin dist/gumctl/lib dist/gumctl/modules dist/gumctl/etc dist/gumctl/completions
+          install -m 0755 bin/gumctl dist/gumctl/bin/gumctl
+          install -m 0644 lib/*.sh dist/gumctl/lib/
+          install -m 0644 modules/*.sh dist/gumctl/modules/
+          install -m 0644 etc/gumctl.conf dist/gumctl/etc/gumctl.conf
+          install -m 0644 completions/gumctl.fish dist/gumctl/completions/gumctl.fish
+          for arch in x86_64 arm64; do
+            tar -C dist -czf "dist/gumctl-${TAG}-linux-${arch}.tar.gz" gumctl
+          done
+          (cd dist && sha256sum gumctl-*.tar.gz > SHA256SUMS.txt)
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/gumctl-*.tar.gz dist/SHA256SUMS.txt \
+            --generate-notes

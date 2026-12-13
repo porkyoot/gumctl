@@ -43,27 +43,31 @@ gumctl/
 ├── lib/
 │   ├── core.sh                # Multi-user non-root guard, XDG paths, config loader, sudo wrapper
 │   ├── theme.sh               # Catppuccin Mocha / Caelestia Gum palette & UI helpers
-│   └── btrfs_layout.sh        # Top-level @snapshots & @docker subvolume + /etc/fstab provisioner
+│   ├── btrfs_layout.sh        # Top-level @snapshots & @docker subvolume + /etc/fstab provisioner
+│   ├── pacnew_guard.sh        # CachyOS mirror/config .pacnew guard & Snapper undochange recovery
+│   └── installer.sh           # Built-in dependency, lazy-snapper, Btrfs, and system-wide installer
 ├── modules/
-│   ├── 01_snapshots.sh        # Snapper CLI (list/create/delete), Btrfs layout, lazy-snapper, Btrfs diff
-│   ├── 02_upgrade.sh          # Paired pre/post Snapper snapshots + Topgrade TTY + pacdiff TUI
+│   ├── 01_snapshots.sh        # Snapper CLI (list/create/delete/restore), Btrfs layout, lazy-snapper, diff
+│   ├── 02_upgrade.sh          # Paired pre/post Snapper snapshots + Topgrade TTY + guarded pacdiff TUI
 │   ├── 03_dotfiles.sh         # Chezmoi git workflow, package/tool Manifests, SHA256 Hash sync
 │   └── 04_hygiene.sh          # pacman -Qtd orphans, lostfiles scan, PEP 668/npm/Mise audit
 ├── etc/gumctl.conf            # System-wide default config (/etc/gumctl/gumctl.conf)
-└── install.sh                 # Idempotent system-wide installer, Btrfs provisioner & dependency manager
+└── install.sh                 # Wrapper delegating to 'gumctl install --all'
 ```
 
 ## Installation
 
 ```bash
-# Install dependencies, provision /@snapshots & /@docker in /etc/fstab, and install gumctl to /usr/local:
-./install.sh --all
+# Install all dependencies (gum, fzf, snapper, topgrade, chezmoi, mise, lostfiles, pacman-contrib,
+# flatpak, lazy-snapper), provision /@snapshots & /@docker in /etc/fstab, and install gumctl to /usr/local:
+gumctl install
+# (or from the repo checkout: ./install.sh)
 
-# Or provision only the Btrfs subvolumes (@snapshots, @docker) and /etc/fstab mounts:
-./install.sh --btrfs
-
-# Or install only the gumctl scripts into /usr/local:
-./install.sh --install
+# Granular install modes:
+gumctl install --deps          # Install only pacman dependencies + lazy-snapper
+gumctl install --btrfs         # Provision only /@snapshots & /@docker subvolumes and /etc/fstab
+gumctl install --system        # Install only gumctl scripts into /usr/local & /etc/gumctl
+gumctl install --uninstall     # Remove gumctl from /usr/local
 ```
 
 ## Usage
@@ -74,7 +78,9 @@ gumctl snapshots        # Open 01_snapshots module directly
 gumctl upgrade          # Open 02_upgrade module directly
 gumctl dotfiles         # Open 03_dotfiles module directly
 gumctl hygiene          # Open 04_hygiene module directly
+gumctl install [OPT]    # Install all dependencies, lazy-snapper, Btrfs layout & system-wide gumctl
+gumctl recover [ID]     # Restore /etc/pacman.conf, /etc/resolv.conf & mirrorlists from pre-upgrade snapshot
 gumctl setup-btrfs      # Provision /@snapshots & /@docker subvolumes and /etc/fstab
 gumctl sync-manifests   # Headless export of user manifests + SHA256SUMS
-gumctl doctor           # Check multi-user XDG paths, Btrfs mounts, and installed tooling
+gumctl doctor           # Check multi-user XDG paths, Btrfs mounts, mirror/config health & tooling
 ```

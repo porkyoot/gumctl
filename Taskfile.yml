@@ -1,0 +1,12 @@
+---
+version: "3"
+
+tasks:
+  check:
+    desc: Run full Garde-fou static analysis and security gates
+    cmds:
+      - garde check
+  check:staged:
+    desc: Run fast incremental check on staged Git changes
+    cmds:
+      - garde check --staged --format agent

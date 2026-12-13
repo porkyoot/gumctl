@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # lib/theme.sh — Catppuccin Mocha / Caelestia Aesthetic for Charm Gum
+set -euo pipefail
 
 # Catppuccin Mocha Palette
 export C_ROSEWATER="#f5e0dc"
@@ -120,4 +121,22 @@ ui_pause() {
     echo ""
     gum style --foreground "$C_OVERLAY1" "Press [Enter] to return to menu..."
     read -r _
+}
+
+# Shared interactive menu loop: ui_module_menu TITLE SUBTITLE PROMPT DISPATCH_FN ITEM...
+ui_module_menu() {
+    local title="$1"
+    local subtitle="$2"
+    local prompt="$3"
+    local dispatch_fn="$4"
+    shift 4
+    local choice
+    while true; do
+        clear
+        ui_banner
+        ui_section "$title" "$subtitle"
+        choice="$(ui_choose "$prompt" "$@" "← Back to main menu")" || break
+        [[ "$choice" == "← Back"* ]] && break
+        "$dispatch_fn" "$choice"
+    done
 }

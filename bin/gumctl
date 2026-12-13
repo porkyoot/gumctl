@@ -2,7 +2,6 @@
 # bin/gumctl — Declarative System Controller & Orchestrator
 set -Eeuo pipefail
 
-# Resolve GUMCTL_SHARE_DIR whether installed in /usr/local/bin or run from repo ./bin/gumctl
 resolve_share_dir() {
     local self_path script_dir repo_root
     self_path="$(readlink -f "${BASH_SOURCE[0]}")"
@@ -24,7 +23,7 @@ resolve_share_dir() {
 export GUMCTL_SHARE_DIR
 GUMCTL_SHARE_DIR="$(resolve_share_dir)"
 
-# Load core, theme, and Btrfs layout libraries
+# Load core, theme, Btrfs layout, pacnew guard, and installer libraries
 # shellcheck source-path=SCRIPTDIR/..
 # shellcheck source=lib/core.sh
 source "${GUMCTL_SHARE_DIR}/lib/core.sh"
@@ -32,6 +31,10 @@ source "${GUMCTL_SHARE_DIR}/lib/core.sh"
 source "${GUMCTL_SHARE_DIR}/lib/theme.sh"
 # shellcheck source=lib/btrfs_layout.sh
 source "${GUMCTL_SHARE_DIR}/lib/btrfs_layout.sh"
+# shellcheck source=lib/pacnew_guard.sh
+source "${GUMCTL_SHARE_DIR}/lib/pacnew_guard.sh"
+# shellcheck source=lib/installer.sh
+source "${GUMCTL_SHARE_DIR}/lib/installer.sh"
 
 # Load modules
 # shellcheck source=modules/01_snapshots.sh
@@ -54,9 +57,11 @@ Usage:
   gumctl upgrade          Open 02_upgrade module directly
   gumctl dotfiles         Open 03_dotfiles module directly
   gumctl hygiene          Open 04_hygiene module directly
+  gumctl install [OPT]    Install all dependencies, lazy-snapper, Btrfs subvolumes & system-wide gumctl
+  gumctl recover [ID]     Restore /etc/pacman.conf, /etc/resolv.conf & mirrorlists from pre-upgrade snapshot
   gumctl setup-btrfs      Provision /@snapshots & /@docker subvolumes and /etc/fstab
   gumctl sync-manifests   Headless export of user declarative manifests + SHA256SUMS
-  gumctl doctor           Verify multi-user paths, Btrfs subvolumes, and required tools
+  gumctl doctor           Verify multi-user paths, Btrfs subvolumes, mirror/config health & tools
   gumctl --version        Show version
   gumctl --help           Show this help
 EOF
@@ -71,15 +76,18 @@ run_doctor() {
     printf 'User Config Dir   : %s\n' "$GUMCTL_USER_CONFIG_DIR"
     printf 'User State/Log    : %s\n' "$GUMCTL_LOG_FILE"
     printf 'Chezmoi Source    : %s\n' "$(get_chezmoi_source_dir)"
-    printf 'Snapper Config    : %s\n' "$GUMCTL_SNAPPER_CONFIG"
+    printf 'Snapper Config    : %s (last pre-upgrade snapshot: #%s)\n' "$GUMCTL_SNAPPER_CONFIG" "$(get_last_pre_upgrade_snapshot || echo "none")"
+    printf 'Diff Program      : %s\n' "$GUMCTL_DIFFPROG"
     printf -- '--------------------------------------------------------\n'
     btrfs_layout_status
+    printf -- '--------------------------------------------------------\n'
+    print_config_health_doctor
     printf -- '--------------------------------------------------------\n'
 
     local tools=(
         "gum:gum (required TUI)"
         "snapper:snapper (Btrfs snapshots)"
-        "lazy-snapper:lazy-snapper (optional AUR TUI)"
+        "lazy-snapper:lazy-snapper (fzf Snapper TUI)"
         "topgrade:topgrade (system/user upgrader)"
         "pacdiff:pacman-contrib (config merge)"
         "chezmoi:chezmoi (declarative dotfiles)"
@@ -102,26 +110,26 @@ run_doctor() {
 ensure_gum_installed() {
     if ! has_cmd gum; then
         echo "Error: 'gum' (Charm Gum) is required for the TUI." >&2
-        echo "Install it on CachyOS / Arch with: sudo pacman -S gum" >&2
-        echo "Or run './install.sh --deps' to install the full stack." >&2
+        echo "Run 'gumctl install' to install all required dependencies." >&2
         exit 1
     fi
 }
 
 main_tui() {
     ensure_gum_installed
-
     while true; do
         clear
         ui_banner
 
         local choice
         choice="$(ui_choose "Select a controller module:" \
-            "01_snapshots  · Snapper CLI, lazy-snapper, Btrfs diff" \
-            "02_upgrade    · Pre-snapshot, Topgrade TTY, pacdiff TUI" \
+            "01_snapshots  · Snapper CLI, restore (undochange), lazy-snapper, Btrfs diff" \
+            "02_upgrade    · Pre-snapshot, Topgrade TTY, guarded pacdiff & recovery" \
             "03_dotfiles   · Chezmoi git, Manifests, Hash sync" \
             "04_hygiene    · pacman -Qtd, lostfiles, PEP 668/npm" \
-            "doctor        · Inspect multi-user environment & tool health" \
+            "install       · Install all dependencies, lazy-snapper, Btrfs layout & gumctl" \
+            "recover       · Restore /etc/pacman.conf, resolv.conf & mirrors from snapshot" \
+            "doctor        · Inspect multi-user environment, mirrors & tool health" \
             "quit          · Exit gumctl")" || break
 
         case "$choice" in
@@ -129,6 +137,18 @@ main_tui() {
             "02_upgrade"*) module_02_upgrade ;;
             "03_dotfiles"*) module_03_dotfiles ;;
             "04_hygiene"*) module_04_hygiene ;;
+            "install"*)
+                clear
+                ui_banner
+                run_gumctl_install --all
+                ui_pause
+                ;;
+            "recover"*)
+                clear
+                ui_banner
+                recover_broken_mirrors_and_configs
+                ui_pause
+                ;;
             "doctor"*)
                 clear
                 ui_banner
@@ -140,60 +160,53 @@ main_tui() {
     done
 }
 
-main() {
-    case "${1:-}" in
-        -h | --help | help)
-            print_help
-            exit 0
-            ;;
-        -v | --version | version)
-            echo "gumctl v${GUMCTL_VERSION}"
-            exit 0
-            ;;
+cmd_sync_manifests() {
+    local src_dir
+    src_dir="$(get_chezmoi_source_dir)"
+    generate_live_manifests_to_dir "${src_dir}/${GUMCTL_MANIFEST_SUBDIR:-manifests}"
+    echo "Exported manifests to ${src_dir}/${GUMCTL_MANIFEST_SUBDIR:-manifests}/SHA256SUMS"
+}
+
+dispatch_tui_module() {
+    local mod="$1"
+    ensure_gum_installed
+    case "$mod" in
+        01 | snapshots | 01_snapshots) module_01_snapshots ;;
+        02 | upgrade | 02_upgrade) module_02_upgrade ;;
+        03 | dotfiles | 03_dotfiles) module_03_dotfiles ;;
+        04 | hygiene | 04_hygiene) module_04_hygiene ;;
+        *) return 1 ;;
     esac
+}
 
-    # Enforce strict non-root multi-user isolation before initializing state
-    ensure_non_root
-    init_user_env
-
-    case "${1:-}" in
-        "")
-            main_tui
-            ;;
-        01 | snapshots | 01_snapshots)
-            ensure_gum_installed
-            module_01_snapshots
-            ;;
-        02 | upgrade | 02_upgrade)
-            ensure_gum_installed
-            module_02_upgrade
-            ;;
-        03 | dotfiles | 03_dotfiles)
-            ensure_gum_installed
-            module_03_dotfiles
-            ;;
-        04 | hygiene | 04_hygiene)
-            ensure_gum_installed
-            module_04_hygiene
-            ;;
-        setup-btrfs)
-            provision_btrfs_subvolumes_and_fstab
-            ;;
-        sync-manifests)
-            local src_dir
-            src_dir="$(get_chezmoi_source_dir)"
-            generate_live_manifests_to_dir "${src_dir}/${GUMCTL_MANIFEST_SUBDIR:-manifests}"
-            echo "Exported manifests to ${src_dir}/${GUMCTL_MANIFEST_SUBDIR:-manifests}/SHA256SUMS"
-            ;;
-        doctor)
-            run_doctor
-            ;;
+dispatch_cli_cmd() {
+    local cmd="$1"
+    local arg="${2:-}"
+    case "$cmd" in
+        "") main_tui ;;
+        install) run_gumctl_install "${arg:---all}" ;;
+        recover | fix-mirrors | restore-configs) recover_broken_mirrors_and_configs "$arg" ;;
+        setup-btrfs) provision_btrfs_subvolumes_and_fstab ;;
+        sync-manifests) cmd_sync_manifests ;;
+        doctor) run_doctor ;;
         *)
-            echo "Unknown command: $1" >&2
+            dispatch_tui_module "$cmd" && return 0
+            echo "Unknown command: $cmd" >&2
             print_help >&2
             exit 1
             ;;
     esac
+}
+
+main() {
+    case "${1:-}" in
+        -h | --help | help) print_help && exit 0 ;;
+        -v | --version | version) echo "gumctl v${GUMCTL_VERSION}" && exit 0 ;;
+    esac
+
+    ensure_non_root
+    init_user_env
+    dispatch_cli_cmd "${1:-}" "${2:-}"
 }
 
 main "$@"
