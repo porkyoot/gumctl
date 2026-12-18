@@ -2,7 +2,10 @@
 
 ## Project-Specific Instructions
 
-Add custom architecture notes and domain invariants here (preserved across `garde sync`).
+- `gumctl` is distributed as a `mise` GitHub release (`github:porkyoot/gumctl`) and runs strictly as a non-root user (`ensure_non_root`), elevating only per-command via `as_root`.
+- `lib/guardrails.sh` provides headless `gumctl audit [--strict]` and `gumctl clean-docker` (see `./.agents/guardrails.md` for invariants).
+- Keep all shell libraries under 250 lines and every function under 50 lines with cyclomatic/cognitive complexity <= 10.
+- Run `mise exec -- garde check --no-cache` and `./bin/gumctl audit --strict` before committing.
 
 <!-- >>> garde-fou managed >>> -->
 ## Garde-fou Managed Guardrails
@@ -30,9 +33,9 @@ Add custom architecture notes and domain invariants here (preserved across `gard
 ### Architectural & Code Discipline
 
 - Respect **Functional Core, Imperative Shell**: isolate pure deterministic domain transformations from filesystem, network, and process side effects.
-- Enforce **SRP** (single responsibility per file and callable), **DRY** (extract genuine structural duplicates instead of renaming variables cosmetically), **KISS** (flat control flow, guard clauses, no nested ternaries or Law of Demeter property trains), and **YAGNI** (no speculative barrel `export *` or single-implementation interfaces).
-- Never silence or bypass static analysis: inline suppression comments, unjustified lint attributes, `TODO`/`FIXME` placeholders in production code, and `--no-verify` Git commits are strictly forbidden (`GF070`, `GF074`).
-- Every automated test must assert real observable behavior or algebraic invariants (`GF076`); assertion-free smoke stubs and constant tautologies are blocked.
+- Enforce **SRP** (single responsibility per file and callable — split by cohesive domain concepts, never create catch-all `*_aux.*`, `*_helper.*`, `*_helpers.*`, `*_util.*`, `*_utils.*`, `*_misc.*`, `*_tmp.*`, `*_temp.*`, or `*_batch_*.*` files in `Code`), **DRY** (extract genuine structural duplicates instead of renaming variables cosmetically), **KISS** (flat control flow, guard clauses, no nested ternaries or Law of Demeter property trains), and **YAGNI** (no speculative barrel `export *` or single-implementation interfaces).
+- Never silence or bypass static analysis: inline suppression comments, unjustified lint attributes, `#[mutants::skip]` in pure crates, `TODO`/`FIXME` placeholders in production code, and `--no-verify` Git commits are strictly forbidden (`GF070`, `GF074`).
+- Every automated test must assert real observable behavior or algebraic invariants by invoking domain functions/methods (`GF076`); assertion-free smoke stubs, constant/`size_of` tautologies, and struct-literal field-echo tests are blocked.
 
 ### Mandatory Verification Loop
 

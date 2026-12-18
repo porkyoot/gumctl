@@ -94,12 +94,25 @@ _audit_npm_and_mise() {
     fi
 }
 
-hygiene_pep668_npm_audit() {
-    ui_info "Running PEP 668 Python & npm / Mise Isolation Audit for user '${USER}'..."
+hygiene_pep668_isolation_audit() {
+    ui_info "Running PEP 668 Python & Node/Mise Isolation Audit for user '${USER}'..."
     echo ""
     _audit_python_isolation
     _audit_npm_and_mise
     log_action "HYGIENE_ISOLATION_AUDIT"
+    ui_pause
+}
+
+hygiene_guardrails_audit() {
+    run_guardrails_audit "" | gum style --foreground "$C_TEXT" --margin "0 2"
+    ui_pause
+}
+
+hygiene_docker_clean() {
+    if ui_confirm "Prune all Docker containers, volumes, build cache & local-only images (keeping online registry images)?"; then
+        clean_docker_keep_online_images
+        ui_ok "Docker cleaned (online registry images preserved)."
+    fi
     ui_pause
 }
 
@@ -123,9 +136,11 @@ hygiene_paccache() {
 
 _dispatch_hygiene_choice() {
     case "$1" in
+        "• guardrails:"*) hygiene_guardrails_audit ;;
+        "• docker:"*) hygiene_docker_clean ;;
         "• pacman -Qtd:"*) hygiene_pacman_orphans ;;
         "• lostfiles:"*) hygiene_lostfiles ;;
-        "• PEP 668 / npm:"*) hygiene_pep668_npm_audit ;;
+        "• PEP 668 / Mise:"*) hygiene_pep668_isolation_audit ;;
         "• paccache:"*) hygiene_paccache ;;
     esac
 }
@@ -133,11 +148,13 @@ _dispatch_hygiene_choice() {
 module_04_hygiene() {
     ui_module_menu \
         "04_hygiene · System Purity & Runtime Isolation" \
-        "Orphan pruning (pacman -Qtd), lostfiles drift scan, and PEP 668 / npm / Mise isolation" \
+        "Guardrails audit, Docker pruning, orphan removal, lostfiles drift scan, and PEP 668 / Mise isolation" \
         "Select a hygiene action:" \
         _dispatch_hygiene_choice \
+        "• guardrails: Audit duplicate tools, scripts, links, Trash & Chezmoi" \
+        "• docker: Prune cache, volumes, containers & local images (keep online)" \
         "• pacman -Qtd: Inspect & purge orphaned packages" \
         "• lostfiles: Scan for untracked system files (/etc, /usr, /var)" \
-        "• PEP 668 / npm: Audit Python, npm & Mise runtime isolation" \
+        "• PEP 668 / Mise: Audit Python, Node & Mise runtime isolation" \
         "• paccache: Trim old pacman package cache"
 }

@@ -10,6 +10,8 @@ complete -c gumctl -n "__fish_use_subcommand" -a "install"        -d "Install al
 complete -c gumctl -n "__fish_use_subcommand" -a "recover"        -d "Restore /etc/pacman.conf, /etc/resolv.conf & mirrorlists from pre-upgrade snapshot"
 complete -c gumctl -n "__fish_use_subcommand" -a "setup-btrfs"    -d "Provision top-level /@snapshots & /@docker subvolumes + /etc/fstab"
 complete -c gumctl -n "__fish_use_subcommand" -a "sync-manifests" -d "Headless export of per-user package/tool manifests + SHA256SUMS"
+complete -c gumctl -n "__fish_use_subcommand" -a "audit"          -d "Audit duplicate tools, unowned scripts, dangling links, Trash, Chezmoi & Docker"
+complete -c gumctl -n "__fish_use_subcommand" -a "clean-docker"   -d "Prune Docker containers, volumes, cache & local-only images (keep online)"
 complete -c gumctl -n "__fish_use_subcommand" -a "doctor"         -d "Verify multi-user XDG paths, Btrfs mounts, mirror/config health & tooling"
 
 complete -c gumctl -n "__fish_seen_subcommand_from install" -a "--all"       -d "Install dependencies, Btrfs layout, and system-wide gumctl (default)"
