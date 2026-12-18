@@ -2,7 +2,7 @@
 # lib/core.sh — Multi-user isolation, XDG state, config loading, and privilege helpers
 set -euo pipefail
 
-export GUMCTL_VERSION="1.0.0"
+export GUMCTL_VERSION="1.1.0"
 
 # Multi-user guard: gumctl must ALWAYS run as the invoking regular user so that
 # Chezmoi, Mise, Topgrade user hooks, and XDG state stay isolated per user.
